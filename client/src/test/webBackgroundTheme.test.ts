@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyWebBackgroundTheme,
+  customBackgroundTone,
   DEFAULT_WEB_BACKGROUND,
   normalizeHexColor,
   parseWebBackgroundSelection,
-  resolveWebBackgroundTokens,
-} from '../lib/webBackgroundTheme';
+} from '../themes/backgrounds';
 
 describe('webBackgroundTheme', () => {
   it('falls back to the original dark theme when nothing is stored', () => {
@@ -19,39 +19,37 @@ describe('webBackgroundTheme', () => {
     expect(normalizeHexColor('#CFE3F5')).toBe('#cfe3f5');
     expect(normalizeHexColor('abc')).toBe('#aabbcc');
     expect(normalizeHexColor('#12345')).toBeNull();
+    expect(normalizeHexColor('nope')).toBeNull();
     expect(parseWebBackgroundSelection(JSON.stringify({ id: 'custom', customColor: '#AABBCC' }))).toEqual({
       id: 'custom',
       customColor: '#aabbcc',
     });
+    expect(parseWebBackgroundSelection(JSON.stringify({ id: 'mint' })).id).toBe('mint');
   });
 
-  it('derives readable tokens for light and dark custom colors', () => {
-    const light = resolveWebBackgroundTokens({ id: 'custom', customColor: '#f2e7d5' });
-    expect(light.colorScheme).toBe('light');
-    expect(light.isLight).toBe(true);
-    expect(light.surface).toBe('#f2e7d5');
-
-    const dark = resolveWebBackgroundTokens({ id: 'custom', customColor: '#1b2a3a' });
-    expect(dark.colorScheme).toBe('dark');
-    expect(dark.isLight).toBe(false);
-
-    expect(resolveWebBackgroundTokens({ id: 'light', customColor: '#000000' }).isLight).toBe(true);
-    expect(resolveWebBackgroundTokens({ id: 'pastel', customColor: '#000000' }).isLight).toBe(true);
-    expect(resolveWebBackgroundTokens({ id: 'dark', customColor: '#000000' }).colorScheme).toBe('dark');
+  it('picks light or dark tone for custom colors by luminance', () => {
+    expect(customBackgroundTone('#f2e7d5')).toBe('light');
+    expect(customBackgroundTone('#cfe3f5')).toBe('light');
+    expect(customBackgroundTone('#1b2a3a')).toBe('dark');
+    expect(customBackgroundTone('#000000')).toBe('dark');
   });
 
-  it('applies and clears CSS variables on the document root', () => {
+  it('applies preset and custom themes on the document root', () => {
     const root = document.createElement('div');
 
-    applyWebBackgroundTheme({ id: 'pastel', customColor: '#cfe3f5' }, root);
-    expect(root.dataset.webBackground).toBe('pastel');
-    expect(root.style.getPropertyValue('--color-surface')).toBe(resolveWebBackgroundTokens({ id: 'pastel', customColor: '#cfe3f5' }).surface);
-    expect(root.style.colorScheme).toBe('light');
+    applyWebBackgroundTheme({ id: 'mint', customColor: '#cfe3f5' }, root);
+    expect(root.dataset.webBackground).toBe('mint');
+    expect(root.style.getPropertyValue('--web-bg-custom')).toBe('');
+    expect(root.dataset.webBgTone).toBeUndefined();
 
-    applyWebBackgroundTheme({ id: 'dark', customColor: '#cfe3f5' }, root);
+    applyWebBackgroundTheme({ id: 'custom', customColor: '#1B2A3A' }, root);
+    expect(root.dataset.webBackground).toBe('custom');
+    expect(root.style.getPropertyValue('--web-bg-custom')).toBe('#1b2a3a');
+    expect(root.dataset.webBgTone).toBe('dark');
+
+    applyWebBackgroundTheme({ id: 'dark', customColor: '#1B2A3A' }, root);
     expect(root.dataset.webBackground).toBe('dark');
-    expect(root.style.getPropertyValue('--color-surface')).toBe('');
-    expect(root.style.getPropertyValue('--surface-noise-opacity')).toBe('');
-    expect(root.style.colorScheme).toBe('');
+    expect(root.style.getPropertyValue('--web-bg-custom')).toBe('');
+    expect(root.dataset.webBgTone).toBeUndefined();
   });
 });

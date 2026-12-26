@@ -1,30 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from '../lib/i18n';
 import { useBoardAppearance } from '../lib/pieceStyle';
 import {
   DEFAULT_WEB_BACKGROUND,
+  customBackgroundTone,
   normalizeHexColor,
-  resolveWebBackgroundTokens,
   WEB_BACKGROUND_PRESET_IDS,
   type WebBackgroundSelection,
-} from '../lib/webBackgroundTheme';
+} from '../themes/backgrounds';
 
-function BackgroundPreview({ selection, className = '' }: { selection: WebBackgroundSelection; className?: string }) {
-  const tokens = resolveWebBackgroundTokens(selection);
+export function BackgroundPreview({
+  selection,
+  className = '',
+}: {
+  selection: WebBackgroundSelection;
+  className?: string;
+}) {
+  const customColor = normalizeHexColor(selection.customColor) ?? DEFAULT_WEB_BACKGROUND.customColor;
+  const isCustom = selection.id === 'custom';
+  const previewStyle = {
+    background: 'var(--color-surface)',
+    borderColor: 'var(--color-surface-hover)',
+    ...(isCustom ? { '--web-bg-custom': customColor } : {}),
+  } as CSSProperties;
 
   return (
     <div
       aria-hidden
+      data-web-background={selection.id}
+      data-web-bg-tone={isCustom ? customBackgroundTone(customColor) : undefined}
+      style={previewStyle}
       className={`flex h-24 w-full flex-col justify-between rounded-xl border p-2.5 ${className}`.trim()}
-      style={{ background: tokens.surface, borderColor: tokens.surfaceHover }}
     >
       <div className="flex items-center justify-between">
-        <span className="h-2 w-10 rounded-full" style={{ background: tokens.textBright }} />
-        <span className="h-3 w-3 rounded-full" style={{ background: tokens.accentText }} />
+        <span className="h-2 w-10 rounded-full" style={{ background: 'var(--color-text-bright)' }} />
+        <span className="h-3 w-3 rounded-full" style={{ background: 'var(--color-accent-text)' }} />
       </div>
-      <div className="rounded-lg p-2" style={{ background: tokens.surfaceAlt }}>
-        <span className="block h-1.5 w-3/4 rounded-full" style={{ background: tokens.text }} />
-        <span className="mt-1.5 block h-1.5 w-1/2 rounded-full" style={{ background: tokens.textDim }} />
+      <div className="rounded-lg p-2" style={{ background: 'var(--color-surface-alt)' }}>
+        <span className="block h-1.5 w-3/4 rounded-full" style={{ background: 'var(--color-text)' }} />
+        <span className="mt-1.5 block h-1.5 w-1/2 rounded-full" style={{ background: 'var(--color-text-dim)' }} />
       </div>
     </div>
   );
@@ -60,7 +74,7 @@ export default function WebBackgroundSettings() {
     <div className="mt-5 space-y-5">
       <p className="max-w-2xl text-sm text-text-dim">{t('appearance.background_desc')}</p>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {WEB_BACKGROUND_PRESET_IDS.map((preset) => {
           const isActive = webBackgroundId === preset;
 

@@ -12,7 +12,7 @@ import { initializeClientPerfDebug, logClientPerfEvent } from './lib/perfDebug';
 import { PieceStyleProvider } from './lib/pieceStyle';
 import { ToastProvider } from './lib/toast';
 import { queryClient } from './lib/queryClient';
-import { applyWebBackgroundTheme, getInitialWebBackgroundSelection } from './lib/webBackgroundTheme';
+import { applyWebBackgroundTheme, getInitialWebBackgroundSelection } from './themes/backgrounds';
 import './index.css';
 
 initializeGlobalErrorReporting();

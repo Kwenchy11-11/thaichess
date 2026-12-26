@@ -7,7 +7,7 @@ import {
   WEB_BACKGROUND_STORAGE_KEY,
   type WebBackgroundSelection,
   type WebBackgroundThemeId,
-} from './webBackgroundTheme';
+} from '../themes/backgrounds';
 import {
   BOARD_THEMES,
   DEFAULT_BOARD_THEME_ID,

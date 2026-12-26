@@ -60,6 +60,119 @@
   --font-body: "IBM Plex Sans Thai", "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
 }
 
+/* ─── Web background themes ──────────────────────────────────────────
+   The default stays the cloth-dark palette above. Every other background
+   theme re-points the same surface/text tokens, and custom colors mix
+   their panel and ink tones from --web-bg-custom. The attribute selector
+   works on any element so preview swatches reuse the exact same rules.
+   ──────────────────────────────────────────────────────────────────── */
+
+[data-web-background] {
+  --color-gold-soft: color-mix(in oklab, var(--color-gold) 55%, transparent);
+  --accent-gold: var(--color-gold);
+  --accent-gold-soft: var(--color-gold-soft);
+}
+
+[data-web-background='dark'] {
+  --color-surface: oklch(0.22 0.015 65);
+  --color-surface-alt: oklch(0.19 0.015 65);
+  --color-surface-hover: oklch(0.26 0.015 65);
+  --color-text: oklch(0.76 0.015 65);
+  --color-text-bright: oklch(0.90 0.01 65);
+  --color-text-dim: oklch(0.68 0.015 65);
+}
+
+[data-web-background='light'] {
+  --color-surface: oklch(0.962 0.008 85);
+  --color-surface-alt: oklch(0.925 0.01 85);
+  --color-surface-hover: oklch(0.885 0.012 85);
+  --color-text: oklch(0.34 0.014 65);
+  --color-text-bright: oklch(0.21 0.014 65);
+  --color-text-dim: oklch(0.45 0.014 65);
+}
+
+[data-web-background='paper'] {
+  --color-surface: oklch(0.955 0.026 92);
+  --color-surface-alt: oklch(0.915 0.03 90);
+  --color-surface-hover: oklch(0.875 0.034 88);
+  --color-text: oklch(0.34 0.03 62);
+  --color-text-bright: oklch(0.22 0.03 60);
+  --color-text-dim: oklch(0.46 0.03 62);
+}
+
+[data-web-background='mint'] {
+  --color-surface: oklch(0.945 0.032 160);
+  --color-surface-alt: oklch(0.905 0.04 160);
+  --color-surface-hover: oklch(0.86 0.048 160);
+  --color-text: oklch(0.32 0.028 160);
+  --color-text-bright: oklch(0.21 0.024 160);
+  --color-text-dim: oklch(0.44 0.024 160);
+}
+
+[data-web-background='sky'] {
+  --color-surface: oklch(0.945 0.03 235);
+  --color-surface-alt: oklch(0.905 0.038 235);
+  --color-surface-hover: oklch(0.86 0.046 235);
+  --color-text: oklch(0.30 0.03 240);
+  --color-text-bright: oklch(0.20 0.028 240);
+  --color-text-dim: oklch(0.42 0.03 240);
+}
+
+[data-web-background='blush'] {
+  --color-surface: oklch(0.955 0.022 350);
+  --color-surface-alt: oklch(0.915 0.03 350);
+  --color-surface-hover: oklch(0.87 0.038 350);
+  --color-text: oklch(0.34 0.04 350);
+  --color-text-bright: oklch(0.23 0.035 350);
+  --color-text-dim: oklch(0.46 0.035 350);
+}
+
+[data-web-background='custom'] {
+  --color-surface: var(--web-bg-custom, #cfe3f5);
+}
+
+[data-web-background='custom'][data-web-bg-tone='light'] {
+  --color-surface: var(--web-bg-custom, #cfe3f5);
+  --color-surface-alt: color-mix(in oklab, var(--web-bg-custom, #cfe3f5) 94%, black);
+  --color-surface-hover: color-mix(in oklab, var(--web-bg-custom, #cfe3f5) 88%, black);
+  --color-text: color-mix(in oklab, var(--web-bg-custom, #cfe3f5) 22%, black);
+  --color-text-bright: color-mix(in oklab, var(--web-bg-custom, #cfe3f5) 12%, black);
+  --color-text-dim: color-mix(in oklab, var(--web-bg-custom, #cfe3f5) 40%, black);
+}
+
+[data-web-background='custom'][data-web-bg-tone='dark'] {
+  --color-surface: var(--web-bg-custom, #1b2a3a);
+  --color-surface-alt: color-mix(in oklab, var(--web-bg-custom, #1b2a3a), black 14%);
+  --color-surface-hover: color-mix(in oklab, var(--web-bg-custom, #1b2a3a), white 12%);
+  --color-text: color-mix(in oklab, var(--web-bg-custom, #1b2a3a), white 78%);
+  --color-text-bright: color-mix(in oklab, var(--web-bg-custom, #1b2a3a), white 92%);
+  --color-text-dim: color-mix(in oklab, var(--web-bg-custom, #1b2a3a), white 62%);
+}
+
+[data-web-background='light'],
+[data-web-background='paper'],
+[data-web-background='mint'],
+[data-web-background='sky'],
+[data-web-background='blush'],
+[data-web-background='custom'][data-web-bg-tone='light'] {
+  color-scheme: light;
+  --web-bg-gold: oklch(0.50 0.10 85);
+  --color-gold: var(--web-bg-gold);
+  --color-accent-text: oklch(0.48 0.14 65);
+  --color-primary-light: oklch(0.40 0.15 140);
+  --surface-noise-opacity: 0.06;
+}
+
+[data-web-background='dark'],
+[data-web-background='custom'][data-web-bg-tone='dark'] {
+  color-scheme: dark;
+  --web-bg-gold: oklch(0.74 0.09 85);
+  --color-gold: var(--web-bg-gold);
+  --color-accent-text: oklch(0.78 0.13 75);
+  --color-primary-light: oklch(0.66 0.18 135);
+  --surface-noise-opacity: 0.2;
+}
+
 /* Ivory pieces need a hint of edge when the page sits on a light background */
 :root:not([data-web-background='dark']) [data-piece-color='white']:not(.piece) {
   filter: drop-shadow(0 0 1px oklch(0.24 0.02 65 / 0.55)) drop-shadow(0 1px 2px oklch(0.24 0.02 65 / 0.28));
