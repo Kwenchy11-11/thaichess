@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import Header from './Header';
+import WebBackgroundSettings from './WebBackgroundSettings';
 import PieceSVG from './PieceSVG';
 import { useBoardAppearance } from '../lib/pieceStyle';
 import { useTranslation } from '../lib/i18n';
 import type { BoardThemeCategory, BoardThemeConfig } from '../themes/boards';
 import type { PieceThemeId } from '../themes/pieces';
 
-type SettingsTab = 'boards' | 'pieces';
+type SettingsTab = 'boards' | 'pieces' | 'background';
 type PreviewVariant = 'makruk' | 'legacy';
 
 const PREVIEW_PIECES = [
@@ -220,6 +221,12 @@ export default function AppearanceSettingsPage() {
               >
                 {t('appearance.pieces_tab')}
               </button>
+              <button type="button"
+                onClick={() => setActiveTab('background')}
+                className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${activeTab === 'background' ? 'bg-primary text-white shadow-sm' : 'border border-surface-hover bg-surface text-text-dim hover:text-text-bright'}`}
+              >
+                {t('appearance.background_tab')}
+              </button>
             </div>
 
             {activeTab === 'boards' ? (
@@ -275,6 +282,8 @@ export default function AppearanceSettingsPage() {
                   </section>
                 ))}
               </div>
+            ) : activeTab === 'background' ? (
+              <WebBackgroundSettings />
             ) : (
               <div
                 className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"

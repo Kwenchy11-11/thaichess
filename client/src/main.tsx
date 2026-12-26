@@ -12,10 +12,12 @@ import { initializeClientPerfDebug, logClientPerfEvent } from './lib/perfDebug';
 import { PieceStyleProvider } from './lib/pieceStyle';
 import { ToastProvider } from './lib/toast';
 import { queryClient } from './lib/queryClient';
+import { applyWebBackgroundTheme, getInitialWebBackgroundSelection } from './lib/webBackgroundTheme';
 import './index.css';
 
 initializeGlobalErrorReporting();
 initializeClientPerfDebug();
+applyWebBackgroundTheme(getInitialWebBackgroundSelection());
 
 // Dev-only: dynamic import keeps @tanstack/react-query-devtools out of production bundles.
 const ReactQueryDevtools = import.meta.env.DEV

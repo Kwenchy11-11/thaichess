@@ -60,6 +60,11 @@
   --font-body: "IBM Plex Sans Thai", "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
 }
 
+/* Ivory pieces need a hint of edge when the page sits on a light background */
+:root:not([data-web-background='dark']) [data-piece-color='white']:not(.piece) {
+  filter: drop-shadow(0 0 1px oklch(0.24 0.02 65 / 0.55)) drop-shadow(0 1px 2px oklch(0.24 0.02 65 / 0.28));
+}
+
 /* ─── Base Layer ─────────────────────────────────────────────────────
    Global resets, typography, focus styles.
    ──────────────────────────────────────────────────────────────────── */
@@ -90,7 +95,7 @@
     inset: 0;
     z-index: 0;
     pointer-events: none;
-    opacity: 0.2;
+    opacity: var(--surface-noise-opacity, 0.2);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     background-repeat: repeat;
     background-size: 180px 180px;
@@ -666,7 +671,7 @@
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: oklch(0.32 0.015 65);
+  background: color-mix(in oklab, var(--color-text-dim) 45%, transparent);
 }
 
 /* ─── Reduced motion ─────────────────────────────────────────────── */
