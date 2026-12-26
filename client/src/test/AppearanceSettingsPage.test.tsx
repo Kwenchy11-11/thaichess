@@ -62,4 +62,39 @@ describe('AppearanceSettingsPage', () => {
     expect(screen.getAllByText('Dark Wood').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Papercut Storybook').length).toBeGreaterThan(0);
   }, 10000);
+
+  it('lets the player pick a web background theme and saves it for this device', async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Web background' }));
+
+    await waitFor(() => {
+      expect(localStorage.getItem('thaichess-web-background')).toContain('"id":"dark"');
+    });
+    expect(document.documentElement.dataset.webBackground).toBe('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: /light paper/i }));
+
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem('thaichess-web-background') ?? '{}').id).toBe('light');
+    });
+    expect(document.documentElement.dataset.webBackground).toBe('light');
+
+    fireEvent.change(screen.getByLabelText('Color'), { target: { value: '#f2e7d5' } });
+
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem('thaichess-web-background') ?? '{}')).toMatchObject({
+        id: 'custom',
+        customColor: '#f2e7d5',
+      });
+    });
+    expect(document.documentElement.dataset.webBackground).toBe('custom');
+
+    fireEvent.click(screen.getByRole('button', { name: /reset to default/i }));
+
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem('thaichess-web-background') ?? '{}').id).toBe('dark');
+    });
+    expect(document.documentElement.dataset.webBackground).toBe('dark');
+  });
 });

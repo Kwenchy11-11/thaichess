@@ -6,6 +6,7 @@ import { routes } from '../lib/routes';
 import { usePrefetchQueries } from '../hooks/usePrefetchQueries';
 import PieceSVG from './PieceSVG';
 import AppearanceSettingsButton from './AppearanceSettingsButton';
+import WebBackgroundSwitcher from './WebBackgroundSwitcher';
 
 type NavKey = 'play' | 'watch' | 'lessons' | 'puzzles' | 'games' | 'about' | 'tools';
 
@@ -140,6 +141,8 @@ function MobileMenuSection({
           )}
 
           <AppearanceSettingsButton className="w-full justify-center" />
+
+          <WebBackgroundSwitcher className="w-full justify-center" />
 
           <button type="button"
             onClick={() => setLang(lang === 'en' ? 'th' : 'en')}
@@ -317,6 +320,8 @@ export default function Header({ active, subtitle, right }: HeaderProps) {
             )}
 
             <AppearanceSettingsButton compact />
+
+            <WebBackgroundSwitcher compact />
 
             <button type="button"
               onClick={() => setLang(lang === 'en' ? 'th' : 'en')}

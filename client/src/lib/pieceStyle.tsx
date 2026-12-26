@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  applyWebBackgroundTheme,
+  DEFAULT_WEB_BACKGROUND,
+  getInitialWebBackgroundSelection,
+  normalizeHexColor,
+  WEB_BACKGROUND_STORAGE_KEY,
+  type WebBackgroundSelection,
+  type WebBackgroundThemeId,
+} from '../themes/backgrounds';
 import {
   BOARD_THEMES,
   DEFAULT_BOARD_THEME_ID,
@@ -25,6 +34,10 @@ type BoardAppearanceContextValue = {
   pieceTheme: PieceThemeConfig;
   pieceThemes: readonly PieceThemeConfig[];
   corePieceShapeLabel: string;
+  webBackgroundId: WebBackgroundThemeId;
+  webBackgroundCustomColor: string;
+  setWebBackgroundId: (themeId: WebBackgroundThemeId) => void;
+  setWebBackgroundCustomColor: (color: string) => void;
 };
 
 const PIECE_STORAGE_KEY = 'thaichess-piece-theme';
@@ -42,6 +55,10 @@ const FALLBACK_APPEARANCE: BoardAppearanceContextValue = {
   pieceTheme: getPieceThemeById(DEFAULT_PIECE_THEME_ID),
   pieceThemes: PIECE_THEMES,
   corePieceShapeLabel: CORE_PIECE_SHAPE_LABEL,
+  webBackgroundId: DEFAULT_WEB_BACKGROUND.id,
+  webBackgroundCustomColor: DEFAULT_WEB_BACKGROUND.customColor,
+  setWebBackgroundId: () => {},
+  setWebBackgroundCustomColor: () => {},
 };
 
 function normalizeLegacyPieceTheme(saved: string | null): PieceThemeId {
@@ -110,6 +127,22 @@ function getInitialBoardTheme(): BoardThemeId {
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {
   const [pieceThemeId, setPieceThemeId] = useState<PieceThemeId>(getInitialPieceTheme);
   const [boardThemeId, setBoardThemeId] = useState<BoardThemeId>(getInitialBoardTheme);
+  const [webBackground, setWebBackground] = useState<WebBackgroundSelection>(getInitialWebBackgroundSelection);
+
+  const setWebBackgroundId = useCallback((themeId: WebBackgroundThemeId) => {
+    setWebBackground((previous) => ({ ...previous, id: themeId }));
+  }, []);
+
+  const setWebBackgroundCustomColor = useCallback((color: string) => {
+    const normalized = normalizeHexColor(color);
+    if (!normalized) return;
+    setWebBackground((previous) => ({ ...previous, customColor: normalized }));
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(WEB_BACKGROUND_STORAGE_KEY, JSON.stringify(webBackground));
+    applyWebBackgroundTheme(webBackground);
+  }, [webBackground]);
 
   useEffect(() => {
     window.localStorage.setItem(PIECE_STORAGE_KEY, pieceThemeId);
@@ -134,8 +167,12 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
       pieceTheme,
       pieceThemes: PIECE_THEMES,
       corePieceShapeLabel: CORE_PIECE_SHAPE_LABEL,
+      webBackgroundId: webBackground.id,
+      webBackgroundCustomColor: webBackground.customColor,
+      setWebBackgroundId,
+      setWebBackgroundCustomColor,
     };
-  }, [boardThemeId, pieceThemeId]);
+  }, [boardThemeId, pieceThemeId, webBackground, setWebBackgroundId, setWebBackgroundCustomColor]);
 
   return (
     <BoardAppearanceContext.Provider value={value}>
