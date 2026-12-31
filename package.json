@@ -19,7 +19,10 @@
     "validate:puzzles": "npm run validate:puzzles --workspace=server",
     "bench:engine": "tsx server/src/scripts/runEngineBenchmark.ts",
     "start": "npm run start --workspace=server",
-    "doctor": "npx react-doctor@latest"
+    "doctor": "npx react-doctor@latest",
+    "engine:build": "cd blood && blood build makruk.main -o ../../bin/makruk-engine --opt=3 --lto=full",
+    "engine:match": "node scripts/makruk-match.mjs",
+    "engine:selfplay": "node scripts/makruk-engine.mjs selfplay"
   },
   "workspaces": [
     "server",

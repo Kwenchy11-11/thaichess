@@ -1,0 +1,372 @@
+namespace makruk.core
+
+// Piece-square evaluation. Every weight is tuned from self-play data by
+// `--tune`; the tables below are only the starting point (material plus a
+// simple centralisation prior).
+
+pub const NPST: u64 = 768
+
+pub fn default_material() -> [i32; 6] {
+    let m: [i32; 6] = [100, 180, 280, 330, 560, 0]
+    m
+}
+
+@inline(always)
+pub fn pst_index(color: u8, pt: u8, sq: u8) -> u64 {
+    color.to_u64() * 384 + pt.to_u64() * 64 + sq.to_u64()
+}
+
+/// Distance of a square from the centre: 6 at the centre, 0 on the edge.
+@inline(always)
+pub fn center_of(sq: u8) -> i32 {
+    let r = (sq >> 3).to_i32()
+    let f = (sq & 7).to_i32()
+    let dr = r - 3
+    let df = f - 3
+    let ar = if dr < 0 { -dr } else { dr }
+    let af = if df < 0 { -df } else { df }
+    6 - (ar + af)
+}
+
+/// Hand-built starting point: material plus a coarse positional prior.
+@overflow(wrap)
+pub fn hand_pst() -> [i32; 768] {
+    let pst: [i32; 768] = [0; 768]
+    let mat = default_material()
+    for color in 0..2 {
+        let cu = color.to_u8()
+        for sq in 0..64 {
+            let sq8 = sq.to_u8()
+            let r = (sq >> 3).to_i32()
+            let f = (sq & 7).to_i32()
+            let adv = if cu == WHITE { r - 2 } else { 6 - r }
+            let c = center_of(sq8)
+            pst[pst_index(cu, PT_PAWN, sq8)] = mat[0] + 6 * adv
+            pst[pst_index(cu, PT_MET, sq8)] = mat[1] + 4 * c
+            pst[pst_index(cu, PT_KHON, sq8)] = mat[2] + 3 * c
+            pst[pst_index(cu, PT_KNIGHT, sq8)] = mat[3] + 4 * c
+            let rook_rank: i32 = if cu == WHITE { r == 6 } else { r == 1 }
+            pst[pst_index(cu, PT_ROOK, sq8)] = mat[4] + 2 * rook_rank + (if f >= 1 && f <= 6 { 2 } else { 0 })
+            pst[pst_index(cu, PT_KING, sq8)] = mat[5] - 3 * c
+        }
+    }
+    pst
+}
+
+/// True when neither side can plausibly win (no pawns and no pieces that mate).
+@overflow(wrap)
+pub fn drawn_material(b: Board) -> bool {
+    let wp = b.pieces[PT_PAWN.to_u64()].popcount()
+    let bp = b.pieces[6 + PT_PAWN.to_u64()].popcount()
+    if wp != 0 || bp != 0 {
+        return false
+    }
+    let w: u64 = b.pieces[PT_ROOK.to_u64()].popcount()
+        + b.pieces[PT_KNIGHT.to_u64()].popcount()
+        + b.pieces[PT_KHON.to_u64()].popcount()
+        + b.pieces[PT_MET.to_u64()].popcount()
+    let bl: u64 = b.pieces[6 + PT_ROOK.to_u64()].popcount()
+        + b.pieces[6 + PT_KNIGHT.to_u64()].popcount()
+        + b.pieces[6 + PT_KHON.to_u64()].popcount()
+        + b.pieces[6 + PT_MET.to_u64()].popcount()
+    w == 0 && bl == 0
+}
+
+/// Makruk counting rule: once no pawns remain, the stronger side must mate within a
+/// material-dependent number of moves, so endings without a rook are mostly drawn.
+@overflow(wrap)
+pub fn counting_rule_scale(b: Board, white_score: i32) -> i32 {
+    let pawns = b.pieces[PT_PAWN.to_u64()].popcount() + b.pieces[6 + PT_PAWN.to_u64()].popcount()
+    if pawns > 0 {
+        return white_score
+    }
+    let rooks = b.pieces[PT_ROOK.to_u64()].popcount() + b.pieces[6 + PT_ROOK.to_u64()].popcount()
+    if rooks == 0 {
+        return white_score / 4
+    }
+    white_score
+}
+
+pub fn default_weights() -> [i32; 768] {
+    PST
+}
+
+/// White-relative contribution of one piece on one square, from the shipped table.
+@inline(always)
+@overflow(wrap)
+pub fn psq_of(piece: u8, sq: u8) -> i32 {
+    let pt = piece_type(piece)
+    if piece_color(piece) == WHITE {
+        PST[pt.to_u64() * 64 + sq.to_u64()]
+    } else {
+        0 - PST[384 + pt.to_u64() * 64 + sq.to_u64()]
+    }
+}
+
+/// White-relative piece-square sum of the shipped weight table.
+@overflow(wrap)
+pub fn pst_white(b: Board) -> i32 {
+    let s: i32 = 0
+    for pt in 0..6 {
+        let cur = b.pieces[pt]
+        while cur != 0 {
+            let sq = cur.trailing_zeros().to_u8()
+            s += PST[pt * 64 + sq.to_u64()]
+            cur = cur.clear_lowest()
+        }
+        let cur2 = b.pieces[6 + pt]
+        while cur2 != 0 {
+            let sq = cur2.trailing_zeros().to_u8()
+            s -= PST[384 + pt * 64 + sq.to_u64()]
+            cur2 = cur2.clear_lowest()
+        }
+    }
+    s
+}
+
+/// Static evaluation from the side-to-move perspective (centipawns).
+@inline(always)
+@overflow(wrap)
+pub fn evaluate(b: Board, t: Tables) -> i32 {
+    if drawn_material(b) {
+        return 0
+    }
+    let _ = t
+    let score = counting_rule_scale(b, b.psq)
+    if b.side == WHITE { score + W_TEMPO } else { -score + W_TEMPO }
+}
+
+/// White-relative piece-square sum for an explicit weight table (used by the tuner).
+@overflow(wrap)
+pub fn pst_white_with(b: Board, pst: [i32; 768]) -> i32 {
+    let s: i32 = 0
+    for pt in 0..6 {
+        let cur = b.pieces[pt]
+        while cur != 0 {
+            let sq = cur.trailing_zeros().to_u8()
+            s += pst[pt.to_u64() * 64 + sq.to_u64()]
+            cur = cur.clear_lowest()
+        }
+        let cur2 = b.pieces[6 + pt]
+        while cur2 != 0 {
+            let sq = cur2.trailing_zeros().to_u8()
+            s -= pst[384 + pt.to_u64() * 64 + sq.to_u64()]
+            cur2 = cur2.clear_lowest()
+        }
+    }
+    s
+}
+
+pub const W_TEMPO: i32 = 14
+
+/// Bitboard of pieces of `by` attacking `sq` given occupancy `occ`.
+@inline(always)
+@overflow(wrap)
+pub fn attackers_bb(b: Board, t: Tables, sq: u8, occ: u64, by: u8) -> u64 {
+    let base = by.to_u64() * 6
+    let them = flip_color(by)
+    let a: u64 = 0
+    a |= t.attacks.pawn(them, sq) & b.pieces[base + PT_PAWN.to_u64()]
+    a |= t.attacks.met[sq.to_u64()] & b.pieces[base + PT_MET.to_u64()]
+    a |= t.attacks.khon(them, sq) & b.pieces[base + PT_KHON.to_u64()]
+    a |= t.attacks.knight[sq.to_u64()] & b.pieces[base + PT_KNIGHT.to_u64()]
+    a |= t.attacks.king[sq.to_u64()] & b.pieces[base + PT_KING.to_u64()]
+    a |= t.attacks.rook(sq, occ) & b.pieces[base + PT_ROOK.to_u64()]
+    a
+}
+
+/// Piece values for exchange evaluation; the king is worth more than any piece
+/// so a recapture sequence never picks it before a cheaper defender.
+@inline(always)
+pub fn see_value(p: u8) -> i32 {
+    let pt = piece_type(p)
+    if pt == PT_KING {
+        return 100000
+    }
+    let m: [i32; 6] = [100, 180, 280, 330, 560, 0]
+    m[pt.to_u64()]
+}
+
+/// Value gained when a pawn of `color` captures onto `to` and promotes.
+@inline(always)
+fn see_promo_gain(pt: u8, color: u8, to: u8) -> i32 {
+    if pt == PT_PAWN && sq_rank(to) == promotion_rank(color) { 80 } else { 0 }
+}
+
+/// Static exchange evaluation of a capture: material balance after the
+/// capture and every sensible recapture.
+@overflow(wrap)
+pub fn see(b: Board, t: Tables, mv: u32) -> i32 {
+    let from = move_from(mv)
+    let to = move_to(mv)
+    let victim = b.mailbox[to]
+    if victim == EMPTY {
+        return 0
+    }
+    // chain[0] = value of the piece captured first; chain[1] = value of the
+    // capturing piece; chain[2..] = the alternating least valuable attackers.
+    let chain: [i32; 34] = [0; 34]
+    let mover = b.mailbox[from]
+    let gain0 = see_promo_gain(piece_type(mover), piece_color(mover), to)
+    chain[0] = see_value(victim) + gain0
+    chain[1] = see_value(mover) + gain0
+    let promo: [i32; 34] = [0; 34]
+    let occ = b.occ[2] ^ sq_bb(from)
+    let side = flip_color(piece_color(mover))
+    let used: u64 = sq_bb(from)
+    let d: u64 = 0
+    let frame: u64 = attackers_bb(b, t, to, occ, side)
+    while frame != 0 && d < 30 {
+        let best_sq: u8 = NO_SQ
+        let best_val: i32 = 1_000_000
+        let best_pt: u8 = 0
+        let pt: u8 = 0
+        while pt < 6 {
+            let cand = frame & b.pieces[side.to_u64() * 6 + pt.to_u64()]
+            if cand != 0 {
+                let val = see_value(make_piece(side, pt))
+                if val < best_val {
+                    best_val = val
+                    best_pt = pt
+                    best_sq = cand.trailing_zeros().to_u8()
+                }
+            }
+            pt += 1
+        }
+        if best_sq == NO_SQ {
+            break
+        }
+        d += 1
+        promo[d] = see_promo_gain(best_pt, side, to)
+        chain[d + 1] = best_val + promo[d]
+        used |= sq_bb(best_sq)
+        occ ^= sq_bb(best_sq)
+        side = flip_color(side)
+        frame = attackers_bb(b, t, to, occ, side) & ~used
+    }
+    // Backward induction: each side captures only when it wins material.
+    let f: i32 = 0
+    let k: u64 = d + 1
+    while k >= 2 {
+        let cand = chain[k - 1] + promo[k - 1] - f
+        f = if cand > 0 { cand } else { 0 }
+        k -= 1
+    }
+    chain[0] - f
+}
+
+/// Reference exchange evaluator: recursive minimax over the square, choosing the
+/// least valuable attacker each time.
+@overflow(wrap)
+priv fn see_swap(b: Board, t: Tables, sq: u8, by: u8, occ: u64, used: u64, topv: i32) -> i32 {
+    let frame = attackers_bb(b, t, sq, occ, by) & ~used & ~sq_bb(sq)
+    if frame == 0 {
+        return 0
+    }
+    let best_sq: u8 = NO_SQ
+    let best_val: i32 = 1_000_000
+    let best_pt: u8 = 0
+    let pt: u8 = 0
+    while pt < 6 {
+        let cand = frame & b.pieces[by.to_u64() * 6 + pt.to_u64()]
+        if cand != 0 {
+            let val = see_value(make_piece(by, pt))
+            if val < best_val {
+                best_val = val
+                best_pt = pt
+                best_sq = cand.trailing_zeros().to_u8()
+            }
+        }
+        pt += 1
+    }
+    if best_sq == NO_SQ {
+        return 0
+    }
+    let bonus = see_promo_gain(best_pt, by, sq)
+    let opp = see_swap(b, t, sq, flip_color(by), occ ^ sq_bb(best_sq), used | sq_bb(best_sq), best_val + bonus)
+    let gain = topv + bonus - opp
+    if gain > 0 { gain } else { 0 }
+}
+
+@overflow(wrap)
+pub fn see_ref(b: Board, t: Tables, mv: u32) -> i32 {
+    let from = move_from(mv)
+    let to = move_to(mv)
+    let victim = b.mailbox[to]
+    if victim == EMPTY {
+        return 0
+    }
+    let mover = b.mailbox[from]
+    let bonus = see_promo_gain(piece_type(mover), piece_color(mover), to)
+    let pv = see_value(mover) + bonus
+    let occ = (b.occ[2] ^ sq_bb(from))
+    let opp = see_swap(b, t, to, flip_color(piece_color(mover)), occ, sq_bb(from), pv)
+    see_value(victim) + bonus - opp
+}
+
+/// Compare `see` (and the reference) on one hand-built capture with a known value.
+priv fn see_case(t: Tables, fen: str, uci: str, expected: i32) -> u64 {
+    let b = try { Board.from_fen(fen, t.zobrist)? } catch { _ => return 1 }
+    let raw = parse_uci(uci) ?? MOVE_NONE
+    let mv = with_promo_flag(b, raw)
+    if see(b, t, mv) == expected && see_ref(b, t, mv) == expected { 0 } else { 1 }
+}
+
+/// Fixed expectations the random comparison cannot catch, since both evaluators
+/// share the same attack model.
+pub fn see_fixed_cases(t: Tables) -> u64 {
+    let bad: u64 = 0
+    // King recaptures an undefended rook: 330 - 560.
+    bad += see_case(t, "8/8/4k3/4n3/8/8/8/K3R3 w - - 0 1", "e1e5", -230)
+    // A second rook defends e5, so the king may not recapture.
+    bad += see_case(t, "8/8/4k3/4n3/8/8/4R3/K3R3 w - - 0 1", "e2e5", 330)
+    // Promotion capture: knight plus the 80-point promotion gain.
+    bad += see_case(t, "7k/8/4n3/3P4/8/8/8/K7 w - - 0 1", "d5e6", 410)
+    // The promoted piece is lost as a Met: 330 + 80 - 180.
+    bad += see_case(t, "4r2k/8/4n3/3P4/8/8/8/K7 w - - 0 1", "d5e6", 230)
+    // Black promotion capture.
+    bad += see_case(t, "7k/8/8/8/3p4/4N3/8/K7 b - - 0 1", "d4e3", 410)
+    // Black pawn recaptures with promotion: 330 - (560 + 80).
+    bad += see_case(t, "7k/8/8/8/3p4/2R1n3/8/K7 w - - 0 1", "c3e3", -310)
+    // X-ray through the capturing rook.
+    bad += see_case(t, "4r2k/8/8/4n3/8/8/4R3/K3R3 w - - 0 1", "e2e5", 330)
+    // Without the rear rook the same capture loses material.
+    bad += see_case(t, "4r2k/8/8/4n3/8/8/4R3/K7 w - - 0 1", "e2e5", -230)
+    // X-ray through the defending rook.
+    bad += see_case(t, "4r2k/4r3/8/4n3/8/8/4R3/K3R3 w - - 0 1", "e2e5", -230)
+    // X-ray along a rank.
+    bad += see_case(t, "7k/8/8/RR2n2r/8/8/8/K7 w - - 0 1", "b5e5", 330)
+    bad
+}
+
+/// Check `see` against fixed cases and the reference minimax over random positions.
+@overflow(wrap)
+pub fn see_selftest(t: Tables, seed: u64, positions: u64) -> u64 {
+    let b = Board.startpos(t.zobrist)
+    let rng = Rng.new(seed)
+    let bad: u64 = see_fixed_cases(t)
+    let p: u64 = 0
+    while p < positions {
+        let list = MoveList.new()
+        gen_pseudo(b, t, mut list)
+        for i in 0..list.count {
+            let mv = list.moves[i]
+            if b.mailbox[move_to(mv)] != EMPTY {
+                if see(b, t, mv) != see_ref(b, t, mv) {
+                    bad += 1
+                }
+            }
+        }
+        let legal = MoveList.new()
+        gen_legal(mut b, t, mut legal)
+        if legal.count == 0 {
+            break
+        }
+        let idx = (rng.next() >> 32) % legal.count
+        if !make_move(mut b, t.zobrist, legal.moves[idx]) {
+            break
+        }
+        p += 1
+    }
+    bad
+}

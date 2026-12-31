@@ -1,0 +1,30 @@
+{
+  "deep10": {
+    "sha256": "505b8c345e0f98a63851b433f42c78bc10a5d5e16fa87ff6e1c7544729d58e7d",
+    "rows": 145685,
+    "bytes": 8295894,
+    "about": "145k positions, FSF deep10 labels from THAI-19 handoff",
+    "registeredAt": "2026-12-30T12:57:43.758Z"
+  },
+  "fsf6m": {
+    "sha256": "1e9124569524ed7cfaf944a93b2bb9e23f61e35d2f73ec60e84e2944bbe1b664",
+    "rows": 6139677,
+    "bytes": 497460207,
+    "about": "6.14M positions, self-play + FSF depth-10 labels, 218 chunks",
+    "registeredAt": "2026-12-31T03:53:37.955Z"
+  },
+  "fsf8m": {
+    "sha256": "db5a82e2b7d08bd533a7762e55dc3612933f8c98fc810c7dba4dd6d379f082b4",
+    "rows": 8422501,
+    "bytes": 682711568,
+    "about": "300 chunks FSF depth-10,  8422501 rows",
+    "registeredAt": "2026-12-31T07:55:49.348Z"
+  },
+  "fsf11m": {
+    "sha256": "0ea400d2eb4437440e6cf4992db27b56f49f80efb981d9c824a233d966a82475",
+    "rows": 11206731,
+    "bytes": 908488142,
+    "about": "400 chunks FSF depth-10,  11206731 rows",
+    "registeredAt": "2026-12-31T14:00:43.853Z"
+  }
+}

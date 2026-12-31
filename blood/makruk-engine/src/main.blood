@@ -1,0 +1,517 @@
+namespace makruk
+
+priv fn write_stdout(s: [u8]) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(s)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn run_perft_cli(fen_arg: str, depth_arg: str) -> u8 needs { std.sys.Stdio } {
+    let depth = try {
+        std.num.parse_u64(depth_arg)?.to_u32()
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => {
+            std.sys.Stdio.eprintln("error: invalid depth")
+            return 2
+        },
+    }
+    let t = makruk.core.Tables.new()
+    let b = if fen_arg == "startpos" {
+        makruk.core.Board.startpos(t.zobrist)
+    } else {
+        try {
+            makruk.core.Board.from_fen(fen_arg, t.zobrist)?
+        } catch {
+            e => {
+                std.sys.Stdio.eprintln("error: invalid FEN ($e)")
+                return 2
+            },
+        }
+    }
+    let t0 = std.perf.now_ns()
+    let total = makruk.core.perft(mut b, t, depth)
+    let elapsed = std.perf.now_ns() - t0
+    let ms = if elapsed / 1_000_000 > 0 { elapsed / 1_000_000 } else { 1 }
+    let nps = if elapsed > 0 { (total * 1_000_000_000) / elapsed } else { 0 }
+    let out = std.bytes.Bytes.with_capacity(128)
+    out.push_str("perft depth=")
+    out.push_u64(depth.to_u64())
+    out.push_str(" nodes=")
+    out.push_u64(total)
+    out.push_str(" time_ms=")
+    out.push_u64(ms)
+    out.push_str(" nps=")
+    out.push_u64(nps)
+    out.push_byte('\n')
+    if write_stdout(out) { 0 } else { 1 }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() >= 3 && args[0] == "--perft" {
+        return run_perft_cli(args[1], args[2])
+    }
+    if args.len() >= 3 && args[0] == "--divide" {
+        let depth = try {
+            std.num.parse_u64(args[2])?.to_u32()
+        } catch {
+            std.Malformed { .. } | std.Overflow { .. } => {
+                return 2
+            },
+        }
+        let t = makruk.core.Tables.new()
+        let b = if args[1] == "startpos" {
+            makruk.core.Board.startpos(t.zobrist)
+        } else {
+            try { makruk.core.Board.from_fen(args[1], t.zobrist)? } catch {
+                _ => { return 2 },
+            }
+        }
+        let rows = makruk.core.divide(mut b, t, depth)
+        let out = std.bytes.Bytes.with_capacity(2048)
+        let total: u64 = 0
+        for i in 0..rows.len() {
+            out.push_str(makruk.core.move_to_uci(rows[i].mv))
+            out.push_str(": ")
+            out.push_u64(rows[i].count)
+            out.push_byte('\n')
+            total += rows[i].count
+        }
+        out.push_str("total: ")
+        out.push_u64(total)
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        return 0
+    }
+    if args.len() >= 3 && args[0] == "--selftest" {
+        let t = makruk.core.Tables.new()
+        let b = try { makruk.core.Board.from_fen(args[1], t.zobrist)? } catch {
+            _ => { return 2 },
+        }
+        let depth = try { std.num.parse_u64(args[2])?.to_u32() } catch {
+            _ => { return 2 },
+        }
+        let bad = makruk.core.selftest_restore_move(mut b, t, depth)
+        let out = std.bytes.Bytes.with_capacity(64)
+        out.push_str("first bad move=")
+        out.push_u64(bad)
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() >= 4 && args[0] == "--selftest-nnue" {
+        let t = makruk.core.Tables.new()
+        let seed: u64 = try { std.num.parse_u64(args[2])? } catch { _ => 1 }
+        let plies: u64 = try { std.num.parse_u64(args[3])? } catch { _ => 200 }
+        let loaded = makruk.core.load_nnue_file(args[1])
+        if loaded is .Some(net) {
+            let walk_bad = makruk.core.nnue_selftest(t, net, seed, plies)
+            let chk = makruk.core.nnue_search_selftest(t, move net, seed, 12)
+            let covered = chk.checked > 0 && chk.evasions > 0 && chk.nulls > 0
+            let bad = walk_bad + chk.mismatches + (if covered { 0u64 } else { 1u64 })
+            let out = std.bytes.Bytes.with_capacity(128)
+            out.push_str("nnue mismatches=")
+            out.push_u64(bad)
+            out.push_str(" search_nodes_checked=")
+            out.push_u64(chk.checked)
+            out.push_str(" qsearch_evasions=")
+            out.push_u64(chk.evasions)
+            out.push_str(" null_moves=")
+            out.push_u64(chk.nulls)
+            out.push_byte('\n')
+            let _ = write_stdout(out)
+            return if bad == 0 { 0 } else { 1 }
+        }
+        std.sys.Stdio.eprintln("error: cannot load network $args[1]")
+        return 2
+    }
+    if args.len() >= 3 && args[0] == "--selftest-see" {
+        let t = makruk.core.Tables.new()
+        let seed: u64 = try { std.num.parse_u64(args[1])? } catch { _ => 1 }
+        let positions: u64 = try { std.num.parse_u64(args[2])? } catch { _ => 100 }
+        let bad = makruk.core.see_selftest(t, seed, positions)
+        let out = std.bytes.Bytes.with_capacity(64)
+        out.push_str("see mismatches=")
+        out.push_u64(bad)
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() >= 1 && args[0] == "--moves" {
+        let t = makruk.core.Tables.new()
+        let b = makruk.core.Board.startpos(t.zobrist)
+        let list = makruk.core.MoveList.new()
+        makruk.core.gen_pseudo(b, t, mut list)
+        let out = std.bytes.Bytes.with_capacity(512)
+        for i in 0..list.count {
+            out.push_str(makruk.core.move_to_uci(list.moves[i]))
+            out.push_byte(' ')
+        }
+        out.push_byte('\n')
+        out.push_str(makruk.core.Board.to_fen(b))
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        return 0
+    }
+    if args.len() >= 4 && args[0] == "--selfplay" {
+        return provide { std.tasks.PoolTasks } { run_selfplay_cli(args) }
+    }
+    if args.len() >= 2 && args[0] == "--tune" {
+        let path = args[1]
+        let epochs: u64 = if args.len() >= 3 { try { std.num.parse_u64(args[2])? } catch { _ => 8 } } else { 8 }
+        let lr: f32 = if args.len() >= 4 { try { std.num.parse_f64(args[3])? } catch { _ => 0.6 }.to_f32() } else { 0.6 }
+        let out_path = if args.len() >= 5 { args[4] } else { "data/pst.txt" }
+        let k: f32 = 400.0
+        let text = try { std.sys.Fs.read_text(path)? } catch {
+            _ => {
+                std.sys.Stdio.eprintln("error: cannot read $path")
+                return 2
+            },
+        }
+        let t = makruk.core.Tables.new()
+        let samples = makruk.core.parse_pst_samples(t, text, k)
+        let base: [f32; 768] = [0.0; 768]
+        for i in 0..768 {
+            base[i] = makruk.core.PST[i].to_f32()
+        }
+        let n = samples.len()
+        let split = n - n / 10
+        let base_loss = makruk.core.pst_loss(samples, base, 0, k)
+        let base_val = makruk.core.pst_loss(samples, base, split, k)
+        let tuned = makruk.core.tune_pst(samples, epochs, lr, k, 0.0)
+        let tw: [f32; 768] = [0.0; 768]
+        for i in 0..768 {
+            tw[i] = tuned[i].to_f32()
+        }
+        let tuned_loss = makruk.core.pst_loss(samples, tw, 0, k)
+        let tuned_val = makruk.core.pst_loss(samples, tw, split, k)
+        let out = std.bytes.Bytes.with_capacity(512)
+        out.push_str("samples=")
+        out.push_u64(n)
+        out.push_str(" base_loss=")
+        push_f32(mut out, base_loss)
+        out.push_str(" base_val=")
+        push_f32(mut out, base_val)
+        out.push_str(" tuned_loss=")
+        push_f32(mut out, tuned_loss)
+        out.push_str(" tuned_val=")
+        push_f32(mut out, tuned_val)
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        let wbuf = std.bytes.Bytes.with_capacity(8192)
+        for i in 0..768 {
+            if i > 0 {
+                wbuf.push_byte(' ')
+            }
+            wbuf.push_i64(tuned[i].to_i64())
+        }
+        wbuf.push_byte('\n')
+        let wtext = std.bytes.Bytes.into_str(move wbuf) ?? ""
+        try {
+            std.sys.write_text(out_path, wtext)?
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("error: cannot write $out_path")
+                return 2
+            },
+        }
+        return 0
+    }
+    if args.len() >= 2 && args[0] == "--dump-pst" {
+        let buf = std.bytes.Bytes.with_capacity(8192)
+        for i in 0..768 {
+            if i > 0 {
+                buf.push_byte(' ')
+            }
+            buf.push_i64(makruk.core.PST[i].to_i64())
+        }
+        buf.push_byte('\n')
+        let wtext = std.bytes.Bytes.into_str(move buf) ?? ""
+        try {
+            std.sys.write_text(args[1], wtext)?
+        } catch {
+            _ => {
+                return 2
+            },
+        }
+        return 0
+    }
+    if args.len() >= 3 && args[0] == "--root" {
+        let t = makruk.core.Tables.new()
+        let b = if args[1] == "startpos" {
+            makruk.core.Board.startpos(t.zobrist)
+        } else {
+            try { makruk.core.Board.from_fen(args[1], t.zobrist)? } catch {
+                _ => { return 2 },
+            }
+        }
+        let depth = try { std.num.parse_u64(args[2])?.to_i32() } catch { _ => 8 }
+        let s = makruk.core.Searcher.new(16)
+        let res = makruk.core.root_scores(mut s, mut b, t, depth)
+        let out = std.bytes.Bytes.with_capacity(1024)
+        for i in 0..res.len() {
+            out.push_str(makruk.core.move_to_uci(res[i].mv))
+            out.push_byte(' ')
+            out.push_i64(res[i].score.to_i64())
+            out.push_byte('\n')
+        }
+        let _ = write_stdout(out)
+        return 0
+    }
+    if args.len() >= 1 && args[0] == "--bench" {
+        let depth: u32 = if args.len() >= 2 {
+            try { std.num.parse_u64(args[1])?.to_u32() } catch { _ => 10 }
+        } else {
+            10
+        }
+        let net_path = if args.len() >= 3 { args[2] } else { "" }
+        return run_bench(depth, net_path)
+    }
+    if args.len() >= 1 && args[0] == "--version" {
+        let _ = write_stdout(std.bytes.of_str("Makruk-Blood 0.1\n").view_of())
+        return 0
+    }
+    if args.len() >= 2 && args[0] == "--net" {
+        let e = makruk.Engine.new(64)
+        let loaded = makruk.core.load_nnue_file(args[1])
+        if loaded is .Some(net) {
+            makruk.core.Searcher.set_net(mut e.searcher, move net)
+        } else {
+            std.sys.Stdio.eprintln("error: cannot load network $args[1]")
+            return 2
+        }
+        return makruk.run_uci_loop_with(mut e)
+    }
+    if args.len() >= 5 && args[0] == "--train-nnue" {
+        let path = args[1]
+        let epochs: u64 = try { std.num.parse_u64(args[2])? } catch { _ => 4 }
+        let lr: f32 = try { std.num.parse_f64(args[3])? } catch { _ => 0.002 }.to_f32()
+        let out_path = args[4]
+        let text = try { std.sys.Fs.read_text(path)? } catch {
+            _ => {
+                std.sys.Stdio.eprintln("error: cannot read $path")
+                return 2
+            },
+        }
+        let t = makruk.core.Tables.new()
+        let k: f32 = 400.0
+        let blend: f32 = if args.len() >= 6 { try { std.num.parse_f64(args[5])?.to_f32() } catch { _ => makruk.core.NNUE_WDL_BLEND } } else { makruk.core.NNUE_WDL_BLEND }
+        let quiet_only: bool = if args.len() >= 7 { try { std.num.parse_u64(args[6])? == 1 } catch { _ => true } } else { true }
+        let shuffle: bool = if args.len() >= 8 { try { std.num.parse_u64(args[7])? == 1 } catch { _ => true } } else { true }
+        let samples = makruk.core.parse_nnue_samples(t, text, k, blend, quiet_only)
+        let split_seed: u64 = if args.len() >= 9 { try { std.num.parse_u64(args[8])? } catch { _ => 1 } } else { 1 }
+        let n = samples.len()
+        let split = makruk.core.split_by_game(mut samples, split_seed)
+        let cfg = makruk.core.NnueCfg { epochs, lr, batch: 64, k, wd: 0.0, shuffle }
+        let started = std.perf.now_ns()
+        let nf = makruk.core.train_nnue_float(samples, split, cfg)
+        let base_w = Vec.filled<f32>(makruk.core.NNUE_FT_COUNT, 0.0)
+        let base_b = Vec.filled<f32>(makruk.core.NNUE_NL, 0.0)
+        let base_ow = Vec.filled<f32>(makruk.core.NNUE_OUT_COUNT, 0.0)
+        let base_ob = Vec.filled<f32>(makruk.core.NNUE_OUT_BUCKETS, 0.0)
+        let val = makruk.core.nnue_loss(samples, nf.ft_w, nf.ft_b, nf.out_w, nf.out_b, split, k)
+        let train_loss = makruk.core.nnue_loss(samples, nf.ft_w, nf.ft_b, nf.out_w, nf.out_b, 0, k)
+        let net = makruk.core.quantize_nnue(nf)
+        let bytes = makruk.core.serialize_nnue(net)
+        try {
+            std.sys.Fs.write(out_path, bytes)?
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("error: cannot write $out_path")
+                return 2
+            },
+        }
+        let out = std.bytes.Bytes.with_capacity(256)
+        out.push_str("samples=")
+        out.push_u64(n)
+        out.push_str(" val_samples=")
+        out.push_u64(n - split)
+        out.push_str(" train_loss=")
+        push_f32(mut out, train_loss)
+        out.push_str(" val_loss=")
+        push_f32(mut out, val)
+        out.push_str(" time_ms=")
+        out.push_u64((std.perf.now_ns() - started) / 1_000_000)
+        out.push_str(" out=")
+        out.push_str(out_path)
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        let _ = (base_w, base_b, base_ow, base_ob)
+        return 0
+    }
+    if args.len() >= 2 && args[0] == "--eval-nnue" {
+        let t = makruk.core.Tables.new()
+        let b = try { makruk.core.Board.from_fen(args[1], t.zobrist)? } catch {
+            _ => { return 2 },
+        }
+        let out = std.bytes.Bytes.with_capacity(128)
+        out.push_str("psqt=")
+        out.push_i64(makruk.core.evaluate(b, t).to_i64())
+        if args.len() >= 3 {
+            let loaded = makruk.core.load_nnue_file(args[2])
+            if loaded is .Some(net) {
+                let st = makruk.core.NnueStack.new()
+                makruk.core.NnueStack.ensure(mut st, net, b, 0)
+                out.push_str(" nnue=")
+                out.push_i64(makruk.core.eval_nnue(net, st, b, 0).to_i64())
+            }
+        }
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+        return 0
+    }
+    if args.len() == 0 || args[0] == "--uci" {
+        return makruk.run_uci_loop()
+    }
+    std.sys.Stdio.eprintln("usage: makruk [--uci] [--perft <fen|startpos> <depth>] [--bench <depth>]")
+    2
+}
+
+priv fn push_f32(mut out: std.bytes.Bytes, value: f32) {
+    // Print with 4 decimals without pulling in float formatting.
+    let scaled = (value * 10000.0).to_i64()
+    let negative = scaled < 0
+    let abs = if negative { -scaled } else { scaled }
+    if negative {
+        out.push_byte('-')
+    }
+    out.push_i64(abs / 10000)
+    out.push_byte('.')
+    let frac = abs % 10000
+    let digits: u64 = if frac < 10 {
+        4
+    } else if frac < 100 {
+        3
+    } else if frac < 1000 {
+        2
+    } else {
+        1
+    }
+    for _ in 0..digits {
+        out.push_byte('0')
+    }
+    out.push_i64(frac)
+}
+
+priv fn run_bench(depth: u32, net_path: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let e = makruk.Engine.new(64)
+    if net_path.len() > 0 {
+        let loaded = makruk.core.load_nnue_file(net_path)
+        if loaded is .Some(net) {
+            makruk.core.Searcher.set_net(mut e.searcher, move net)
+        } else {
+            std.sys.Stdio.eprintln("error: cannot load network $net_path")
+            return 2
+        }
+    }
+    let positions: [str; 4] = [
+        makruk.core.START_FEN,
+        "rnsmksnr/8/2pppp2/8/8/2PPPP2/8/RNSKMSNR w - - 0 1",
+        "4k3/8/8/8/8/8/8/3RK3 w - - 0 1",
+        "r1smksnr/8/pp1ppppp/8/8/PP1PPPPP/8/R1SMKSNR w - - 0 1",
+    ]
+    let total_nodes: u64 = 0
+    let t0 = std.perf.now_ns()
+    for i in 0..4 {
+        let parsed = try { makruk.core.Board.from_fen(positions[i], e.tables.zobrist)? } catch {
+            _ => e.board,
+        }
+        e.board = parsed
+        let limits = makruk.core.LIMITS_DEFAULT
+        limits.max_depth = depth
+        let res = makruk.core.search(mut e.searcher, mut e.board, e.tables, limits)
+        total_nodes += res.nodes
+        let out = std.bytes.Bytes.with_capacity(96)
+        out.push_str("pos ")
+        out.push_u64(i)
+        out.push_str(" depth ")
+        out.push_u64(res.depth.to_u64())
+        out.push_str(" score ")
+        out.push_str(makruk.format_score(res.score))
+        out.push_str(" nodes ")
+        out.push_u64(res.nodes)
+        out.push_str(" best ")
+        out.push_str(makruk.core.move_to_uci(res.best_move))
+        out.push_byte('\n')
+        let _ = write_stdout(out)
+    }
+    let elapsed = std.perf.now_ns() - t0
+    let nps = if elapsed > 0 { total_nodes * 1_000_000_000 / elapsed } else { 0 }
+    let out = std.bytes.Bytes.with_capacity(96)
+    out.push_str("bench nodes=")
+    out.push_u64(total_nodes)
+    out.push_str(" time_ms=")
+    out.push_u64(elapsed / 1_000_000)
+    out.push_str(" nps=")
+    out.push_u64(nps)
+    out.push_byte('\n')
+    let _ = write_stdout(out)
+    0
+}
+
+pub fn run_selfplay_cli(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+        let games = try { std.num.parse_u64(args[1])? } catch { _ => 10 }
+        let movetime = try { std.num.parse_u64(args[2])? } catch { _ => 40 }
+        let out_path = args[3]
+        let threads: u64 = if args.len() >= 5 { try { std.num.parse_u64(args[4])? } catch { _ => 8 } } else { 8 }
+        let depth: u32 = if args.len() >= 6 { try { std.num.parse_u64(args[5])?.to_u32() } catch { _ => 8 } } else { 8 }
+        let blunder: u64 = if args.len() >= 7 { try { std.num.parse_u64(args[6])? } catch { _ => 0 } } else { 0 }
+        let seed: u64 = if args.len() >= 8 { try { std.num.parse_u64(args[7])? } catch { _ => 0x1234_5678_9ABC_DEF0 } } else { 0x1234_5678_9ABC_DEF0 }
+        let t = makruk.core.Tables.new()
+        let cfg = makruk.core.SelfPlayConfig {
+            games,
+            movetime_ms: movetime,
+            depth,
+            skip_plies: 8,
+            max_plies: 320,
+            seed,
+            random_ply: 4,
+            blunder_pct: blunder,
+            threads,
+        }
+        let net = makruk.core.NnueNet.empty()
+        if args.len() >= 9 {
+            let loaded = makruk.core.load_nnue_file(args[8])
+            if loaded is .Some(loaded_net) {
+                net = loaded_net
+            } else {
+                std.sys.Stdio.eprintln("error: cannot load network")
+                return 2
+            }
+        }
+        let res = makruk.core.selfplay_parallel(t, cfg, net)
+        let out = std.bytes.Bytes.with_capacity(1 << 20)
+        for i in 0..res.bodies.len() {
+            out.push_str(res.bodies[i])
+        }
+        let text = std.bytes.Bytes.into_str(move out) ?? ""
+        try {
+            std.sys.write_text(out_path, text)?
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("error: cannot write $out_path")
+                return 2
+            },
+        }
+        let stats = std.bytes.Bytes.with_capacity(256)
+        stats.push_str("selfplay games=")
+        stats.push_u64(res.stats.games)
+        stats.push_str(" positions=")
+        stats.push_u64(res.stats.positions)
+        stats.push_str(" white_wins=")
+        stats.push_u64(res.stats.white_wins)
+        stats.push_str(" draws=")
+        stats.push_u64(res.stats.draws)
+        stats.push_str(" black_wins=")
+        stats.push_u64(res.stats.black_wins)
+        stats.push_str(" time_ms=")
+        stats.push_u64(res.stats.elapsed_ms)
+        stats.push_str(" out=")
+        stats.push_str(out_path)
+        stats.push_byte('\n')
+        let _ = write_stdout(stats)
+        return 0
+}
