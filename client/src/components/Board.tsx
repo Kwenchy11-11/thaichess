@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, memo, type CSSProperties, type MouseEvent, type TouchEvent } from 'react';
+import { useState, useCallback, useEffect, useRef, memo, type CSSProperties, type MouseEvent, type TouchEvent } from 'react';
 import type { Board as BoardType, Position, PieceColor, Move, Piece } from '@shared/types';
 import { getBoardFileLabel, getBoardRankLabel } from '../lib/boardNotation';
 import type { Language } from '../lib/i18nRuntime';
@@ -228,6 +228,24 @@ export default memo(function Board({
   const [rightDragPos, setRightDragPos] = useState<{ x: number; y: number } | null>(null);
   const [pieceAnimations, setPieceAnimations] = useState<Map<string, 'lift' | 'settle'>>(new Map());
   const boardRef = useRef<HTMLDivElement>(null);
+  const animationTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => () => {
+    animationTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+    animationTimersRef.current.clear();
+  }, []);
+
+  const clearPieceAnimationLater = useCallback((key: string, delayMs: number) => {
+    const timerId = setTimeout(() => {
+      animationTimersRef.current.delete(timerId);
+      setPieceAnimations(prev => {
+        const newMap = new Map(prev);
+        newMap.delete(key);
+        return newMap;
+      });
+    }, delayMs);
+    animationTimersRef.current.add(timerId);
+  }, []);
 
   const arrows = externalArrows ?? internalArrows;
   const draggableColor = draggableColorProp ?? playerColor;
@@ -313,14 +331,10 @@ export default memo(function Board({
     if (piece && (allowAnyPieceDrag || piece.color === draggableColor)) {
       setDragPiece({ row, col });
       setPieceAnimations(prev => new Map(prev).set(`${row}-${col}`, 'lift'));
-      setTimeout(() => setPieceAnimations(prev => {
-        const newMap = new Map(prev);
-        newMap.delete(`${row}-${col}`);
-        return newMap;
-      }), 150);
+      clearPieceAnimationLater(`${row}-${col}`, 150);
       onSquareClick({ row, col });
     }
-  }, [arrows, setArrows, disabled, board, allowAnyPieceDrag, draggableColor, onSquareClick]);
+  }, [arrows, setArrows, disabled, board, allowAnyPieceDrag, draggableColor, onSquareClick, clearPieceAnimationLater]);
 
   const handleMouseMove = (e: MouseEvent) => {
     if (rightClickStart && boardRef.current) {
@@ -379,11 +393,7 @@ export default memo(function Board({
       if (targetRow !== dragPiece.row || targetCol !== dragPiece.col) {
         onPieceDrop(dragPiece, { row: targetRow, col: targetCol });
         setPieceAnimations(prev => new Map(prev).set(`${targetRow}-${targetCol}`, 'settle'));
-        setTimeout(() => setPieceAnimations(prev => {
-          const newMap = new Map(prev);
-          newMap.delete(`${targetRow}-${targetCol}`);
-          return newMap;
-        }), 200);
+        clearPieceAnimationLater(`${targetRow}-${targetCol}`, 200);
       }
     }
 
