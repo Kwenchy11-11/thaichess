@@ -16,6 +16,7 @@ const {
   playCheckSoundMock,
   playGameOverSoundMock,
   playGameStartSoundMock,
+  playLocalMoveSoundMock,
   getLegalMovesMock,
   interactionState,
   boardPropsMock,
@@ -36,6 +37,7 @@ const {
   playCheckSoundMock: vi.fn(),
   playGameOverSoundMock: vi.fn(),
   playGameStartSoundMock: vi.fn(),
+  playLocalMoveSoundMock: vi.fn(),
   getLegalMovesMock: vi.fn(),
   interactionState: {
     selectedSquare: null,
@@ -116,6 +118,7 @@ vi.mock('../lib/sounds', () => ({
   playCheckSound: playCheckSoundMock,
   playGameOverSound: playGameOverSoundMock,
   playGameStartSound: playGameStartSoundMock,
+  playLocalMoveSound: playLocalMoveSoundMock,
   playMoveOutcomeSound: (outcome: { captured?: boolean; isCheck?: boolean; isCheckmate?: boolean }) => {
     if (outcome.isCheckmate) playGameOverSoundMock();
     else if (outcome.isCheck) playCheckSoundMock();
@@ -341,6 +344,7 @@ describe('GamePage', () => {
     playCheckSoundMock.mockReset();
     playGameOverSoundMock.mockReset();
     playGameStartSoundMock.mockReset();
+    playLocalMoveSoundMock.mockReset();
     getLegalMovesMock.mockReset();
     boardPropsMock.mockReset();
     clockPropsMock.mockReset();
@@ -602,6 +606,40 @@ describe('GamePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'game.resign' }));
     fireEvent.click(screen.getByRole('button', { name: 'game.resign_confirm_action' }));
     expect(socketMock.emit).toHaveBeenCalledWith('resign');
+  });
+
+  it('stays quiet for the server echo of our own move and still sounds the opponent move', async () => {
+    renderGamePage('/game/echo-room');
+
+    await act(async () => {
+      emitSocketEvent('game_joined', joinPayload({}, 'white'));
+    });
+
+    await act(async () => {
+      emitSocketEvent('move_made', {
+        move: {
+          from: { row: 2, col: 4 },
+          to: { row: 3, col: 4 },
+          movedPiece: { type: 'P', color: 'white' },
+          captured: null,
+        },
+        gameState: makeGameState(),
+      });
+    });
+    expect(playMoveSoundMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      emitSocketEvent('move_made', {
+        move: {
+          from: { row: 5, col: 4 },
+          to: { row: 4, col: 4 },
+          movedPiece: { type: 'P', color: 'black' },
+          captured: null,
+        },
+        gameState: makeGameState(),
+      });
+    });
+    expect(playMoveSoundMock).toHaveBeenCalledTimes(1);
   });
 
   it('lets players scrub earlier moves with the keyboard while a game is still live', async () => {

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Position, PieceColor, ClientGameState, Move, PlayerPresence, RatingChangeSummary, TimeControl } from '@shared/types';
 import { getLastMoveForView, getLegalMoves } from '@shared/engine';
 import { socket, connectSocket } from '../lib/socket';
-import { playMoveSound, playCaptureSound, playCheckSound, playGameOverSound, playGameStartSound } from '../lib/sounds';
+import { playMoveSound, playCaptureSound, playCheckSound, playGameOverSound, playGameStartSound, playLocalMoveSound } from '../lib/sounds';
 import { useTranslation } from '../lib/i18n';
 import { useReviewCopy } from '../lib/reviewCopy';
 import { useAuth } from '../lib/auth';
@@ -72,6 +72,7 @@ export function useGamePageScreen() {
   const [localLatencyMs, setLocalLatencyMs] = useState<number | null>(null);
   const [initialInteractionAt] = useState(() => Date.now());
   const joinedRef = useRef(false);
+  const playerColorRef = useRef<PieceColor | null>(null);
   const latestGameStateRef = useRef<ClientGameState | null>(null);
   const latestTRef = useRef(t);
   const lastInteractionAtRef = useRef(initialInteractionAt);
@@ -161,6 +162,7 @@ export function useGamePageScreen() {
 
     const handleJoined = ({ color, gameState: gs }: { color: PieceColor | null; gameState: ClientGameState }) => {
       setPlayerColor(color);
+      playerColorRef.current = color;
       setGameState(gs);
       setConnectionState('connected');
       setError(null);
@@ -184,6 +186,8 @@ export function useGamePageScreen() {
       setLiveError(null);
       clearSelection();
       setArrows([]);
+      // Our own move already sounded the moment we played it.
+      if (move.movedPiece?.color === playerColorRef.current) return;
       if (gs.isCheck) {
         playCheckSound();
       } else if (move.captured) {
@@ -427,6 +431,7 @@ export function useGamePageScreen() {
     if (piece && piece.color === playerColor) {
       const legal = getLegalMoves(gameState.board, premove.from);
       if (includesPosition(legal, premove.to)) {
+        playLocalMoveSound(gameState, premove.from, premove.to);
         socket.emit('make_move', { from: premove.from, to: premove.to });
       }
     }
